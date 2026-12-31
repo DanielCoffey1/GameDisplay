@@ -4,10 +4,10 @@ Windows tray utility that switches a single display to ultrawide while a detecte
 
 ## One-command setup from GitHub
 
-Run in PowerShell as your normal user. This downloads and runs the current main branch from DanielCoffey1/GameDisplay. Review the source first. Exit an existing copy from the tray before updating.
+Run in PowerShell as your normal user. Review [get.ps1](get.ps1) first. This runs the script from main, which downloads a pinned GameDisplay build. Exit an existing copy from the tray before reinstalling.
 
 ```powershell
-$d=Join-Path $env:TEMP ([guid]::NewGuid()); New-Item -ItemType Directory $d -ErrorAction Stop | Out-Null; Invoke-WebRequest https://github.com/DanielCoffey1/GameDisplay/archive/refs/heads/main.zip -UseBasicParsing -OutFile "$d\app.zip" -ErrorAction Stop; Expand-Archive "$d\app.zip" $d -ErrorAction Stop; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d\GameDisplay-main\Install.ps1"
+irm https://raw.githubusercontent.com/DanielCoffey1/GameDisplay/main/get.ps1 | iex
 ```
 
 The tray monitor is blue on the desktop, green while gaming and amber when paused.
