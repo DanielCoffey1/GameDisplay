@@ -10,7 +10,7 @@ $temp=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory $temp | Out-Null
 try {
  $test=Join-Path $temp GameDisplay.exe
- & $compiler /nologo /target:winexe "/out:$test" "$PSScriptRoot\GameDisplay.cs"
+ & $compiler /nologo /target:winexe "/out:$test" "/resource:$PSScriptRoot\GameDisplay.cs,AppSource" "$PSScriptRoot\GameDisplay.cs"
  if ($LASTEXITCODE) {throw "Build failed"}
  $rates=if($Hz){$Hz}else{& {
    $p=Start-Process $test probe -WindowStyle Hidden -Wait -PassThru
@@ -34,3 +34,4 @@ try {
  foreach($item in 'GameDisplay.exe','modes.txt','status.log'){Remove-Item -LiteralPath (Join-Path $temp $item) -ErrorAction SilentlyContinue}
  Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue
 }
+
