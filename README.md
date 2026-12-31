@@ -1,6 +1,6 @@
 # GameDisplay
 
-Windows tray utility that switches a single display to ultrawide while a detected game runs. It saves the desktop mode in Windows and applies the gaming mode temporarily. No launcher integration, account, or network connection required.
+Windows tray utility that switches a single display to ultrawide while a detected game runs. It saves the desktop mode in Windows and applies the gaming mode temporarily. Display switching works offline. Automatic updates use GitHub.
 
 ## One-command setup from GitHub
 
@@ -11,6 +11,16 @@ irm https://raw.githubusercontent.com/DanielCoffey1/GameDisplay/main/get.ps1 | i
 ```
 
 The tray monitor is blue on the desktop, green while gaming and amber when paused.
+
+## Automatic updates
+
+GameDisplay checks GitHub about ten seconds after launch and every four hours while running. Checks and restarts wait for desktop mode if a game is detected or switching is paused. Offline checks can fail without interrupting display switching.
+
+Right-click the tray icon to use **Check for updates** or toggle **Automatic updates**. The toggle persists across restarts. Update activity is recorded in %LOCALAPPDATA%\GameDisplay\status.log.
+
+Updates trust GameDisplay.cs on the main branch of DanielCoffey1/GameDisplay. Anyone who can change that file on main can run code under your Windows account. Builds are downloaded as source over HTTPS and compiled locally without independent signature verification. Protect write access to main. Disable automatic updates if you prefer manual review.
+
+The app compares its embedded source with GitHub, tests both display modes with the new build, and restarts when ready. It attempts to restore the previous executable if the new one fails to start or exits within five seconds. Display settings and game rules stay in place. Changes to documentation and setup scripts alone do not trigger updates. The one-line installer starts from a pinned build that then checks main automatically.
 
 ## Local install
 
