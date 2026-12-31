@@ -118,19 +118,117 @@ class GameDisplay : Form {
  }}
  }base.WndProc(ref m);
  }
+ DateTime nextCheck=DateTime.UtcNow.AddSeconds(10);
+ bool checking,pending;
+ static string Q(string path){return "\""+path+"\"";}
+ static Process RunHidden(string file,string args){
+  return Process.Start(new ProcessStartInfo(file,args){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=dir});
+ }
+ static string Clean(string text){return text.Replace("\r","").TrimEnd();}
+ static bool PrepareUpdate(){
+  string source;
+  System.Net.ServicePointManager.SecurityProtocol=(System.Net.SecurityProtocolType)3072;
+  using(var client=new System.Net.WebClient()){
+   client.Headers["User-Agent"]="GameDisplay-Windows";
+   client.Headers["Accept"]="application/vnd.github.raw+json";
+   client.Encoding=Encoding.UTF8;
+   source=client.DownloadString("https://api.github.com/repos/DanielCoffey1/GameDisplay/contents/GameDisplay.cs?ref=main");
+  }
+  using(var reader=new StreamReader(typeof(GameDisplay).Assembly.GetManifestResourceStream("AppSource"))){
+   if(Clean(reader.ReadToEnd())==Clean(source))return false;
+  }
+  if(!source.Contains("class GameDisplay")||source.Length>2000000)throw new Exception("Unexpected source response");
+  string cs=dir+"candidate.cs", exe=dir+"candidate.exe";
+  File.WriteAllText(cs,source,Encoding.UTF8);
+  try{
+   string compiler=Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(),"csc.exe");
+   using(var build=RunHidden(compiler,"/nologo /target:winexe /out:"+Q(exe)+" /resource:"+Q(cs)+",AppSource "+Q(cs))){
+    if(!build.WaitForExit(60000)||build.ExitCode!=0)throw new Exception("Compilation failed");
+   }
+   using(var probe=RunHidden(exe,"probe")){
+    if(!probe.WaitForExit(15000)||probe.ExitCode!=0)throw new Exception("Display test failed");
+   }
+   return true;
+  }finally{File.Delete(cs);}
+ }
+ void CheckUpdates(bool manual){
+  checking=true;
+  nextCheck=DateTime.UtcNow.AddHours(4);
+  Log("Checking GitHub for updates");
+  System.Threading.ThreadPool.QueueUserWorkItem(delegate{
+   bool ready=false;
+   string result;
+   try{
+    ready=PrepareUpdate();
+    result=ready?"Update ready. Waiting for desktop mode.":"GameDisplay is up to date.";
+   }catch(Exception e){result="Update check failed. "+e.Message;}
+   Log(result);
+   try{BeginInvoke((MethodInvoker)delegate{
+    checking=false;pending=ready;
+    if(manual)tray.ShowBalloonTip(4000,"GameDisplay",result,ToolTipIcon.Info);
+   });}catch(InvalidOperationException){}
+  });
+ }
+ void ServiceUpdates(){
+  if(paused||wide||active.Count!=0||checking||File.Exists(dir+"updates.off"))return;
+  if(!pending){if(DateTime.UtcNow>=nextCheck)CheckUpdates(false);return;}
+  pending=false;
+  try{
+   File.Copy(Application.ExecutablePath,dir+"swap.exe",true);
+   RunHidden(dir+"swap.exe","swap "+Process.GetCurrentProcess().Id);
+   Application.Exit();
+  }catch(Exception ex){Log("Could not start updater: "+ex.Message);}
+ }
+ static void Swap(int oldId){
+  string app=dir+"GameDisplay.exe", backup=dir+"previous.exe";
+  try{
+   try{using(var old=Process.GetProcessById(oldId)){if(!old.WaitForExit(15000))return;}}catch(ArgumentException){}
+   if(!File.Exists(app))return;
+   File.Delete(backup);
+   File.Replace(dir+"candidate.exe",app,backup);
+   try{
+    using(var next=RunHidden(app,"updated")){
+     if(next.WaitForExit(5000))throw new Exception("New build exited during startup");
+    }
+   }catch{
+    File.Replace(backup,app,null);
+    throw;
+   }
+   Log("Update installed successfully");
+   File.Delete(backup);
+  }catch(Exception ex){
+   Log("Update failed: "+ex.Message);
+   if(File.Exists(app))RunHidden(app,"recovered");
+  }
+ }
  GameDisplay(){
  if(File.Exists(dir+"include.txt"))yes.UnionWith(File.ReadAllLines(dir+"include.txt"));
  if(File.Exists(dir+"exclude.txt"))no.UnionWith(File.ReadAllLines(dir+"exclude.txt"));
  tray.Icon=normalIcon;tray.ContextMenu=new ContextMenu();
  tray.ContextMenu.MenuItems.Add("Pause at desktop resolution / Resume (Ctrl+Alt+F10)",delegate{Toggle();});
+ var autoMenu=new MenuItem("Automatic updates");
+ autoMenu.Checked=!File.Exists(dir+"updates.off");
+ autoMenu.Click+=delegate{
+  try{
+   if(autoMenu.Checked)File.WriteAllText(dir+"updates.off","");else File.Delete(dir+"updates.off");
+   autoMenu.Checked=!autoMenu.Checked;
+  }catch(Exception ex){Log(ex.Message);}
+ };
+ tray.ContextMenu.MenuItems.Add(autoMenu);
+ tray.ContextMenu.MenuItems.Add("Check for updates",delegate{
+  if(!autoMenu.Checked||paused||wide||active.Count>0||checking||pending){
+   tray.ShowBalloonTip(3000,"GameDisplay",checking?"Checking for updates...":pending?"Update pending.":"Enable automatic updates and return to desktop mode first.",ToolTipIcon.Info);
+  }else CheckUpdates(true);
+ });
  tray.ContextMenu.MenuItems.Add("Exit and restore desktop",delegate{Application.Exit();});
  tray.Visible=true;
  for(int i=1;i<=3;i++)Log("F"+(9+i)+" registered="+RegisterHotKey(Handle,i,16387,120+i));
- timer.Interval=1000;timer.Tick+=delegate{if(File.Exists(dir+"stop.request"))Application.Exit();else Tick();};timer.Start();
+ timer.Interval=1000;timer.Tick+=delegate{if(File.Exists(dir+"stop.request"))Application.Exit();else {Tick();ServiceUpdates();}};timer.Start();
  Application.ApplicationExit+=delegate{timer.Stop();if(wide)Set(desktop,0);tray.Visible=false;};
  Tick();Log("Running "+Info(-1));
  }
  [STAThread] static void Main(string[] args){
+ if(args.Length==2&&args[0]=="swap"&&Path.GetFileName(Application.ExecutablePath)=="swap.exe"){Swap(int.Parse(args[1]));return;}
  if(File.Exists(dir+"modes.txt")){
  var a=File.ReadAllLines(dir+"modes.txt"); if(a.Length!=4)return;
  if(!int.TryParse(a[0],out width)||!int.TryParse(a[1],out desktop)||!int.TryParse(a[2],out gaming)||!int.TryParse(a[3],out hz))return;
@@ -140,8 +238,9 @@ class GameDisplay : Form {
  bool first;using(var mutex=new System.Threading.Mutex(true,"Local\\GameDisplayAutoSwitch",out first)){
  if(!first)return; if(!Set(gaming,2)||!Set(desktop,2))return;
  if(args.Length>0&&args[0]=="install"&&!Set(desktop,1))return;
- var app=new GameDisplay();Application.Run();GC.KeepAlive(app);
+ var app=new GameDisplay();if(args.Length>0&&args[0]=="recovered")app.nextCheck=DateTime.UtcNow.AddHours(4);Application.Run();GC.KeepAlive(app);
  }}
 }
+
 
 
