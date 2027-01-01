@@ -1,6 +1,6 @@
 & {
     $ErrorActionPreference = 'Stop'
-    $version = '23efef8a6a17f6d12d54a5440756033e54c019c7'
+    $version = 'b17881314ea4eff8ef965f292cba65e6d45d3597'
     $dir = Join-Path $env:LOCALAPPDATA GameDisplay
     if (Get-Process GameDisplay -ErrorAction SilentlyContinue | Where-Object Path -eq "$dir\GameDisplay.exe") {
         Write-Output 'GameDisplay is already running. Exit from the tray before reinstalling.'
