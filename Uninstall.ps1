@@ -28,7 +28,7 @@ if($app){
 }
 $shortcut=Join-Path ([Environment]::GetFolderPath("Startup")) GameDisplay.lnk
 if(Test-Path $shortcut){Remove-Item -LiteralPath $shortcut}
-foreach($name in 'GameDisplay.exe','modes.txt','status.log','setup.log','updates.off','candidate.cs','candidate.exe','swap.exe','previous.exe','include.txt','exclude.txt','Uninstall.ps1'){
+foreach($name in 'GameDisplay.exe','modes.txt','status.log','setup.log','updates.off','borderless.off','methods.txt','candidate.cs','candidate.exe','swap.exe','previous.exe','include.txt','exclude.txt','Uninstall.ps1'){
  $path=Join-Path $dir $name
  if(Test-Path $path){Remove-Item -LiteralPath $path}
 }

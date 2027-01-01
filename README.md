@@ -56,22 +56,30 @@ Right-click the tray icon to pause or exit. Rules use absolute executable paths.
 
 ## Automatic borderless
 
-The tray option **Automatic borderless** starts enabled. GameDisplay checks closed games at startup in the default Steam library and your included paths. It also checks detected games when they exit. Excluded paths are skipped. If a game creates settings on first launch, close and reopen it to use the new mode.
+GameDisplay uses installation folders, engine files and your include/exclude rules. There is no list of supported titles. The tray option **Automatic borderless** starts enabled.
 
-- Call of Duty HQ uses the display mode and preference in recognized s.*.cod*.txt files.
-- Dead Space (2023) on Steam uses the existing GstRender.FullscreenMode entry in Documents\Dead Space (2023)\settings\steam\ProfileOptions_profile. GameDisplay skips resizing its temporary startup window.
-- Unity games with app.info and the standard Screenmanager fullscreen mode use FullScreenWindow.
-- Unreal Shipping executables with matching project names use Windowed Fullscreen in existing Windows or WindowsNoEditor GameUserSettings.ini files.
+1. GameDisplay checks processes about every 300 ms and requests the gaming resolution as soon as it recognizes a game. Some games initialize video before detection.
+2. While the game has focus, GameDisplay watches the Windows display mode. If the game overrides it, GameDisplay waits for the change to settle and retries up to three times per process with increasing delays. After that it warns you and stops retrying.
+3. If a resizable main window stays framed, GameDisplay removes the frame and fits it to the display. It skips minimized windows, small dialogs and maximized windows. Pause, disable automatic borderless or exit to restore frames.
+4. After five seconds with the desired display mode and a matching frameless foreground window, GameDisplay remembers the method locally. On the next launch it gives a previously successful native window more time, fits a previously framed window sooner, or responds faster to a repeated resolution override.
 
-These edits persist. Turning the option off stops future changes. To undo them, disable the option and select the desired mode in the game. The first changed text file is backed up alongside it with a .GameDisplay.bak suffix. Unity's original number is saved as GameDisplayOriginalMode in the same per-game registry key.
+The app keeps the gaming mode through Alt+Tab and restores the desktop about three seconds after the last detected game exits. Pausing suspends switching. Turning off automatic borderless stops frame and settings changes while keeping resolution switching active.
 
-For focused games with a resizable title bar, GameDisplay also removes the frame and fits the main window to the gaming resolution. Pause, disable the option or exit to restore the frame. This cannot take a game out of true exclusive fullscreen. Games with custom settings, cloud overrides or protected windows may still require choosing borderless or windowed mode manually.
+### Engine settings
 
-## Detection and limitations
+GameDisplay checks closed games at startup in the default Steam library, included paths and local history. It also checks detected games when they exit. Excluded executables are skipped. Some changes take effect on the next launch. The following layouts are recognized when the corresponding settings already exist.
 
-The utility checks once per second for common game and emulator process names, included paths, and foreground apps in common game folders or with engine files. It keeps the gaming mode through Alt+Tab and restores the desktop after the last tracked process exits and three empty checks. It can miss short-lived windows, protected games and unusual installs, or mistake other software for games. Try the shortcuts above. Local status.log records detected process names and display changes. Keep that log and personal rules out of your repository.
+- Unity Player with app.info and the standard Screenmanager fullscreen mode
+- Unreal Shipping builds with matching project names and Windows or WindowsNoEditor GameUserSettings.ini
+- Frostbite builds with a matching renderer DLL, a matching Documents folder and a compatible ProfileOptions_profile
 
-Use borderless fullscreen for games that follow the desktop. Exclusive fullscreen can override resolution. Some games read the desktop only at launch and may require manual in-game settings. For black bars, use aspect-ratio scaling on the GPU or monitor. The tray app leaves scaling settings unchanged. A short blank screen during mode changes is normal.
+Settings persist. To undo them, disable automatic borderless and choose the desired mode in the game. GameDisplay keeps the first original text file alongside it with a .GameDisplay.bak suffix. Unity's original mode is stored as GameDisplayOriginalMode in the same registry key.
+
+### Limits and privacy
+
+Window size and Windows resolution cannot prove a game has left exclusive fullscreen or reveal its internal rendering resolution. Protected processes, custom engines, cloud overrides and unusual installs can still require manual settings. Use the include/exclude shortcuts for missed games or false detections. For black bars, choose aspect ratio scaling on the GPU or monitor. A short blank screen during mode changes is normal.
+
+Local methods.txt stores executable paths and method names. Exit GameDisplay and delete it to reset learning. Keep this file, status.log and your rules private. No game data is sent to GitHub.
 
 ## Remove
 

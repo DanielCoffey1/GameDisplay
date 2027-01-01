@@ -43,14 +43,14 @@ class GameDisplay : Form {
  IntPtr h=OpenProcess(4096,false,id);if(h==IntPtr.Zero)return "";
  try{int n=2048;var s=new StringBuilder(n);return QueryFullProcessImageName(h,0,s,ref n)?s.ToString().ToLowerInvariant():"";}finally{CloseHandle(h);}
  }
- static Regex known=new Regex(@"^(dead space|ffxiv(_dx11)?|cod|diablo iv|deadbydaylight(-win64-shipping)?|xenia.*|retroarch|snes9x.*|rpcs3|dolphin|pcsx2.*|cemu|ryujinx|yuzu|ppssppwindows64|duckstation.*|fable.*|fortniteclient-win64-shipping|minecraft.windows|valorant-win64-shipping|.*-win(64|32)-shipping)$");
  static bool Game(string p){
  string n=Path.GetFileNameWithoutExtension(p);
- if(Regex.IsMatch(n,"launcher|crash|reporter|anticheat|updat|helper|unins|setup|wallpaper|webview|bootstrap|overlay|redist|server|editor|prereq|^steam|^epicgames|^eadesktop|^ubisoftconnect|^galaxyclient"))return false;
- if(known.IsMatch(n))return true;
- if(Regex.IsMatch(p,@"\\(steamapps\\common|epic games|gog games|xboxgames|ea games|origin games|games|riot games|battle.net games|fable games)\\")&&!p.Contains(@"\wallpaper_engine\")&&!p.Contains(@"\steamworks shared\"))return true;
+ if(Regex.IsMatch(n,"service|diagnostic|benchmarktool|launcher|crash|reporter|anticheat|updat|helper|unins|setup|wallpaper|webview|bootstrap|overlay|redist|server|editor|prereq|^steam|^epicgames|^eadesktop|^ubisoftconnect|^galaxyclient"))return false;
+ if(Regex.IsMatch(n,@"-win(64|32)-shipping$"))return true;
+ if(p.Contains(@"\wallpaper_engine\")||p.Contains(@"\steamworks shared\"))return false;
+ if(Regex.IsMatch(p,@"\\(steamapps\\common|epic games|gog games|xboxgames|ea games|origin games|games|riot games|battle.net games)\\"))return true;
  string d=Path.GetDirectoryName(p);
- return File.Exists(Path.Combine(d,"UnityPlayer.dll"))||File.Exists(Path.Combine(d,"MicrosoftGame.config"))||File.Exists(Path.Combine(d,"steam_api64.dll"))||File.Exists(Path.Combine(d,"steam_api.dll"))||File.Exists(Path.Combine(d,"GameAssembly.dll"));
+ return Frostbite(d)||File.Exists(Path.Combine(d,n+"_Data","app.info"))&&File.Exists(Path.Combine(d,"UnityPlayer.dll"))||File.Exists(Path.Combine(d,"MicrosoftGame.config"))||File.Exists(Path.Combine(d,"steam_api64.dll"))||File.Exists(Path.Combine(d,"steam_api.dll"))||File.Exists(Path.Combine(d,"GameAssembly.dll"));
  }
  Dictionary<int,string> active=new Dictionary<int,string>();
  HashSet<string> yes=new HashSet<string>(),no=new HashSet<string>();
@@ -79,21 +79,19 @@ class GameDisplay : Form {
  NotifyIcon tray=new NotifyIcon();
  Timer timer=new Timer();
  bool wide=false,paused=false;
- int empty=0;
+
  bool borderless=!File.Exists(dir+"borderless.off");
  static readonly string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
- static string Rewrite(string text,bool cod){
-  if(cod)return Regex.Replace(text,@"(?m)^((?:Preferred)?DisplayMode@[\d;]+[ \t]*=[ \t]*)(?:Fullscreen|Windowed|Fullscreen borderless extended window)(?=[ \t]*//[^\r\n]*Fullscreen borderless window)","$1Fullscreen borderless window");
+ static string UnrealMode(string text){
   return Regex.Replace(text,@"(?im)^([ \t]*(?:LastConfirmed)?FullscreenMode[ \t]*=[ \t]*)[02](?=[ \t]*\r?$)","${1}1");
  }
- static void Patch(string file,bool cod){
-  Patch(file,text=>Rewrite(text,cod));
- }
- static string DeadSpaceMode(string text){
+ static string FrostbiteMode(string text){
+  if(!Regex.IsMatch(text,@"(?m)^GstRender\.Resolution \d+\r?$"))return text;
   return Regex.Replace(text,@"(?m)^GstRender\.FullscreenMode [01](?=[ \t]*\r?$)","GstRender.FullscreenMode 2");
  }
  static void Patch(string file,Func<string,string> rewrite){
   if(!File.Exists(file)||new FileInfo(file).Length>2000000)return;
+  if((File.GetAttributes(file)&(FileAttributes.ReparsePoint|FileAttributes.ReadOnly))!=0)return;
   // Latin-1 round trips every byte, including UTF-8 BOM and localized comments.
   var encoding=Encoding.GetEncoding(28591);
   byte[] bytes=File.ReadAllBytes(file);
@@ -124,14 +122,13 @@ class GameDisplay : Form {
    var running=Process.GetProcessesByName(name);
    foreach(var p in running)p.Dispose();
    if(running.Length!=0)return;
-   if(name=="dead space"&&File.Exists(Path.Combine(Path.GetDirectoryName(path),"Engine.Render.Core2.PlatformPcDx12.dll"))){
-    Patch(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),@"Dead Space (2023)\settings\steam\ProfileOptions_profile"),DeadSpaceMode);
-   }
-   if(name=="cod"){
-    foreach(string folder in new[]{Path.Combine(local,@"Activision\Call of Duty\players"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),@"Call of Duty\players")})
-     if(Directory.Exists(folder))foreach(string file in Directory.GetFiles(folder,"s.*.cod*.txt"))Patch(file,true);
-   }
    string folderPath=Path.GetDirectoryName(path);
+   if(Frostbite(folderPath)){
+    string settings=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+     Path.GetFileName(folderPath),"settings");
+    foreach(string sub in new[]{"","steam"})
+     Patch(Path.Combine(settings,sub,"ProfileOptions_profile"),FrostbiteMode);
+   }
    string info=Path.Combine(folderPath,name+"_Data","app.info");
    if(File.Exists(Path.Combine(folderPath,"UnityPlayer.dll"))&&File.Exists(info)){
     string[] parts=File.ReadAllLines(info);
@@ -141,7 +138,7 @@ class GameDisplay : Form {
    var match=Regex.Match(name,@"^([\w-]+)-win(?:64|32)-shipping$");
    if(match.Success&&(folderPath.EndsWith(@"\binaries\win64")||folderPath.EndsWith(@"\binaries\win32"))){
     foreach(string platform in new[]{"Windows","WindowsNoEditor"})
-     Patch(Path.Combine(local,match.Groups[1].Value,@"Saved\Config",platform,"GameUserSettings.ini"),false);
+     Patch(Path.Combine(local,match.Groups[1].Value,@"Saved\Config",platform,"GameUserSettings.ini"),UnrealMode);
    }
   }catch(Exception e){Log("Borderless settings: "+e.Message);}
  }
@@ -149,12 +146,12 @@ class GameDisplay : Form {
   if(!borderless||paused)return;
   try{
    foreach(string path in yes)Configure(path);
+   foreach(string path in methods.Keys)Configure(path);
    string steam=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string;
    if(String.IsNullOrEmpty(steam))return;
    string root=Path.GetFullPath(Path.Combine(steam,@"steamapps\common"));
    foreach(string folder in Directory.GetDirectories(root)){
-    Configure(Path.Combine(folder,"Dead Space.exe").ToLowerInvariant());
-    if(File.Exists(Path.Combine(folder,"UnityPlayer.dll"))||Path.GetFileName(folder).Equals("Call of Duty HQ",StringComparison.OrdinalIgnoreCase))
+    if(File.Exists(Path.Combine(folder,"UnityPlayer.dll"))||Frostbite(folder))
      foreach(string exe in Directory.GetFiles(folder,"*.exe"))Configure(exe.ToLowerInvariant());
     string bin=Path.Combine(folder,Path.GetFileName(folder),@"Binaries\Win64");
     if(Directory.Exists(bin))foreach(string exe in Directory.GetFiles(bin,"*-Shipping.exe"))Configure(exe.ToLowerInvariant());
@@ -184,15 +181,15 @@ class GameDisplay : Form {
    SetWindowPos(h,IntPtr.Zero,b.left,b.top,b.right-b.left,b.bottom-b.top,positionFlags);
   }
  }
- void Fit(IntPtr h,int pid){
-  if(frames.ContainsKey(h)||IsIconic(h)||IsZoomed(h))return;
+ bool Fit(IntPtr h,int pid){
+  if(frames.ContainsKey(h)||IsIconic(h)||IsZoomed(h))return false;
   int style=GetWindowLong(h,-16);
   WindowRect b;
   if((style&0xc40000)!=0xc40000||(GetWindowLong(h,-20)&0x80)!=0||
-     !GetWindowRect(h,out b)||b.right-b.left<640||b.bottom-b.top<360)return;
-  using(var p=Process.GetProcessById(pid))if(p.MainWindowHandle!=h)return;
-  if(GetForegroundWindow()!=h)return;
-  FitWindow(h,pid,style,b);
+     !GetWindowRect(h,out b)||b.right-b.left<640||b.bottom-b.top<360)return false;
+  using(var p=Process.GetProcessById(pid))if(p.MainWindowHandle!=h)return false;
+  if(GetForegroundWindow()!=h)return false;
+  FitWindow(h,pid,style,b);return true;
  }
  void FitWindow(IntPtr h,int pid,int style,WindowRect b){
   if(Info(-1)!=width+"x"+gaming+"@"+hz)return;
@@ -202,38 +199,148 @@ class GameDisplay : Form {
   Log("Applied borderless window");
  }
 
+ static bool Frostbite(string folder){
+  return File.Exists(Path.Combine(folder,"Engine.Render.Core2.PlatformPcDx12.dll"))||
+   File.Exists(Path.Combine(folder,"Engine.Render.Core2.PlatformPcDx11.dll"));
+ }
+ // History is a hint, never a detection or exclusion rule.
+ readonly Dictionary<string,string> methods=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+ void LoadMethods(){
+  try{
+   if(!File.Exists(dir+"methods.txt"))return;
+   foreach(string line in File.ReadAllLines(dir+"methods.txt")){
+    string[] fields=line.Split('\t');
+    if(fields.Length==2&&Regex.IsMatch(fields[0],"^(display|frame|retry)$"))methods[fields[1]]=fields[0];
+   }
+  }catch(Exception ex){Log("History: "+ex.Message);}
+ }
+ void Remember(string path,string method){
+  string old;
+  if(methods.TryGetValue(path,out old)&&old==method)return;
+  methods[path]=method;
+  try{
+   var lines=new List<string>();
+   foreach(var pair in methods)lines.Add(pair.Value+"\t"+pair.Key);
+   File.WriteAllLines(dir+"methods.txt",lines);
+   Log("Verified "+method+" for "+Path.GetFileName(path));
+  }catch(Exception ex){Log("History: "+ex.Message);}
+ }
+ class Attempt {
+  public string preferred;
+  public IntPtr window;
+  public long since,stable=-1,drift=-1,next;
+  public int retries,fits;
+  public bool warned;
+  public bool Due(long now){
+   if(drift<0)drift=now;
+   return retries<3&&now>=next&&now-drift>=(preferred=="retry"?500:1500);
+  }
+  public void Tried(long now){
+   retries++;
+   next=now+2000L*retries;
+   drift=-1;
+  }
+ }
+ readonly Stopwatch clock=Stopwatch.StartNew();
+ readonly Dictionary<int,Attempt> attempts=new Dictionary<int,Attempt>();
+ HashSet<int> seen=new HashSet<int>();
+ long restoreAt=-1;
+ bool mismatch;
+ void MonitorGame(int pid){
+  long now=clock.ElapsedMilliseconds;
+  IntPtr h=GetForegroundWindow();int owner;GetWindowThreadProcessId(h,out owner);
+  if(owner!=pid||IsIconic(h)||Screen.AllScreens.Length!=1)return;
+  Attempt a=attempts[pid];
+  if(a.window!=h){a.window=h;a.since=now;a.stable=-1;a.drift=-1;}
+  string current=Info(-1);
+  mismatch=current!=width+"x"+gaming+"@"+hz;
+  if(mismatch){
+   a.stable=-1;
+   if(a.Due(now)){
+    a.Tried(now);
+    Log("Display changed to "+current+"; retry "+a.retries+"/3");
+    Set(gaming,0);
+   }else if(a.retries>=3&&!a.warned&&now>=a.next){
+    a.warned=true;
+    Log("Retries exhausted for "+Path.GetFileName(active[pid]));
+    tray.ShowBalloonTip(5000,"GameDisplay","Game overrode the display. Choose borderless in its video settings.",ToolTipIcon.Warning);
+   }
+   return;
+  }
+  a.drift=-1;
+  if(!borderless)return;
+  WindowRect b;
+  if(!GetWindowRect(h,out b))return;
+  bool fills=b.left==0&&b.top==0&&b.right==width&&b.bottom==gaming&&(GetWindowLong(h,-16)&0xc00000)==0;
+  if(!fills){
+   a.stable=-1;
+   long delay=a.preferred=="frame"?750:a.preferred=="display"?5000:3000;
+   if(a.fits<2&&now-a.since>=delay){
+    if(frames.ContainsKey(h)){
+     if(now-a.since<3000)return;
+     int style=GetWindowLong(h,-16);
+     if((style&decorations)!=0)SetWindowLong(h,-16,style&~decorations);
+     SetWindowPos(h,IntPtr.Zero,0,0,width,gaming,positionFlags);
+     a.since=now;a.fits++;
+    }else if(Fit(h,pid)){a.since=now;a.fits++;}
+   }
+   return;
+  }
+  if(a.stable<0)a.stable=now;
+  if(now-a.stable>=5000)Remember(active[pid],frames.ContainsKey(h)?"frame":a.retries>0?"retry":"display");
+ }
+ void Detect(int fg){
+  var live=new HashSet<int>();
+  foreach(var proc in Process.GetProcesses())using(proc){
+   try{
+    int id=proc.Id;
+    live.Add(id);
+    if(active.ContainsKey(id)||seen.Contains(id)&&fg!=id)continue;
+    if(proc.SessionId!=session||id==self)continue;
+    string path=PathOf(id);
+    if(path==""||no.Contains(path))continue;
+    if(!yes.Contains(path)&&!Game(path))continue;
+    active[id]=path;
+    string preferred;methods.TryGetValue(path,out preferred);
+    attempts[id]=new Attempt{preferred=preferred};
+    Log("Detected "+proc.ProcessName+"; preferred "+(preferred??"automatic"));
+   }catch{}
+  }
+  seen=live;
+ }
+ int self=Process.GetCurrentProcess().Id;
  void Tick(){
  try{
  int fg;GetWindowThreadProcessId(GetForegroundWindow(),out fg);
- foreach(int id in new List<int>(active.Keys))if(PathOf(id)!=active[id]||no.Contains(active[id])){string path=active[id];active.Remove(id);Configure(path);}
- if(!paused)foreach(var proc in Process.GetProcesses())using(proc){
- try{
- int id=proc.Id;if(active.ContainsKey(id))continue;
- string name=proc.ProcessName.ToLowerInvariant();
- bool early=known.IsMatch(name);
- if(!early&&fg!=id&&!System.Linq.Enumerable.Any(yes,x=>Path.GetFileNameWithoutExtension(x)==name))continue;
- if(proc.SessionId!=session)continue;string p=PathOf(id);
- if(p!=""&&!no.Contains(p)&&(yes.Contains(p)||((early||fg==id)&&Game(p)))){active[id]=p;Log("Detected "+name);}
- }catch{}
+ foreach(int id in new List<int>(active.Keys)){
+  string path=active[id];
+  if(PathOf(id)==path&&!no.Contains(path))continue;
+  active.Remove(id);attempts.Remove(id);seen.Remove(id);Configure(path);
  }
+ if(!paused)Detect(fg);
  bool target=!paused&&active.Count>0;
- if(target)empty=0;
+ if(target)restoreAt=-1;
  RestoreFrames();
- if(target&&wide&&borderless&&active.ContainsKey(fg)){
-  IntPtr window=GetForegroundWindow();int owner;GetWindowThreadProcessId(window,out owner);
-  if(owner==fg&&Path.GetFileName(active[fg])!="dead space.exe")Fit(window,fg);
+ if(!target&&wide&&!paused){
+  if(restoreAt<0)restoreAt=clock.ElapsedMilliseconds+2500;
+  if(clock.ElapsedMilliseconds<restoreAt)return;
  }
- if(!target&&wide&&!paused&&++empty<3)return;
  if(target!=wide){
  if(Set(target?gaming:desktop,0))wide=target;
+ else if(target&&Screen.AllScreens.Length==1){
+  wide=true;mismatch=true;Log("Initial switch missed; waiting for focused game to retry");
+ }
  else{paused=true;tray.ShowBalloonTip(4000,"Game Display","Switch failed. Check display settings and resume from tray.",ToolTipIcon.Warning);wide=false;}
  }
+ if(!wide)mismatch=false;
+ foreach(var pair in attempts)if(pair.Key!=fg){pair.Value.stable=-1;pair.Value.drift=-1;}
+ if(wide&&active.ContainsKey(fg))MonitorGame(fg);
  var icon=paused?pausedIcon:wide?gameIcon:normalIcon; if(tray.Icon!=icon)tray.Icon=icon;
- tray.Text="Game Display - "+(paused?"Paused":wide?"Ultrawide":"Automatic");
+ tray.Text="Game Display - "+(paused?"Paused":mismatch?"Game override":wide?"Ultrawide":"Automatic");
  }catch(Exception ex){Log(ex.Message);}
  }
  int session=Process.GetCurrentProcess().SessionId;
- void Toggle(){paused=!paused;active.Clear();if(paused){Set(desktop,0);wide=false;}Tick();tray.ShowBalloonTip(2000,"Game Display",paused?"Paused at desktop resolution":"Automatic switching enabled",ToolTipIcon.Info);}
+ void Toggle(){paused=!paused;active.Clear();attempts.Clear();seen.Clear();if(paused){Set(desktop,0);wide=false;}Tick();tray.ShowBalloonTip(2000,"Game Display",paused?"Paused at desktop resolution":"Automatic switching enabled",ToolTipIcon.Info);}
  protected override void WndProc(ref Message m){
  if(m.Msg==786){
  int k=m.WParam.ToInt32();if(k==1)Toggle();else{
@@ -329,6 +436,7 @@ class GameDisplay : Form {
   }
  }
  GameDisplay(){
+ LoadMethods();
  if(File.Exists(dir+"include.txt"))yes.UnionWith(File.ReadAllLines(dir+"include.txt"));
  if(File.Exists(dir+"exclude.txt"))no.UnionWith(File.ReadAllLines(dir+"exclude.txt"));
  tray.Icon=normalIcon;tray.ContextMenu=new ContextMenu();
@@ -361,7 +469,7 @@ class GameDisplay : Form {
  tray.ContextMenu.MenuItems.Add("Exit and restore desktop",delegate{Application.Exit();});
  tray.Visible=true;
  for(int i=1;i<=3;i++)Log("F"+(9+i)+" registered="+RegisterHotKey(Handle,i,16387,120+i));
- timer.Interval=1000;timer.Tick+=delegate{if(File.Exists(dir+"stop.request"))Application.Exit();else {Tick();ServiceUpdates();}};timer.Start();
+ timer.Interval=300;timer.Tick+=delegate{if(File.Exists(dir+"stop.request"))Application.Exit();else {Tick();ServiceUpdates();}};timer.Start();
  Application.ApplicationExit+=delegate{timer.Stop();paused=true;RestoreFrames();if(wide)Set(desktop,0);tray.Visible=false;};
  Tick();Log("Running "+Info(-1));
  }

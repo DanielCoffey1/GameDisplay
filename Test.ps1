@@ -3,16 +3,18 @@ $src=Get-Content "$PSScriptRoot/GameDisplay.cs" -Raw
 $test=@"
  [STAThread] static void Main(){try{RunTests();}catch(Exception e){Console.WriteLine(e);Environment.ExitCode=1;}} static void RunTests(){
   SetProcessDPIAware();
-  string cod="DisplayMode@0;22564;43096 = Fullscreen // one of Windowed, Fullscreen, Fullscreen borderless window\r\n";
-  string file=dir+"settings.txt";
-  File.WriteAllText(file,cod);
-  Patch(file,true);
-  if(File.ReadAllText(file)!=cod.Replace("Fullscreen //","Fullscreen borderless window //")||File.ReadAllText(file+".GameDisplay.bak")!=cod)throw new Exception("COD");
-  string ds="GstRender.FullscreenMode 1\r\nGstRender.Resolution 23\r\n";
-  string wide=ds.Replace("Mode 1","Mode 2");
-  if(DeadSpaceMode(ds)!=wide||DeadSpaceMode(wide)!=wide||DeadSpaceMode(ds.Replace("Mode 1","Mode 0"))!=wide)throw new Exception("Dead Space");
-  string ini="FullscreenMode=0\r\nLastConfirmedFullscreenMode=2\r\nPreferredFullscreenMode=0";
-  if(Rewrite(ini,false)!="FullscreenMode=1\r\nLastConfirmedFullscreenMode=1\r\nPreferredFullscreenMode=0")throw new Exception("UE");
+  string profile="GstRender.FullscreenMode 1\r\nGstRender.Resolution 23\r\n";
+  string file=dir+"profile.txt";
+  File.WriteAllText(file,profile);
+  Patch(file,FrostbiteMode);Patch(file,FrostbiteMode);
+  if(File.ReadAllText(file)!=profile.Replace("Mode 1","Mode 2")||File.ReadAllText(file+".GameDisplay.bak")!=profile)throw new Exception("Profile");
+  var attempt=new Attempt();
+  for(long now=0;now<60000;now+=100)if(attempt.Due(now))attempt.Tried(now);
+  if(attempt.retries!=3)throw new Exception("Retry cap");
+  var fast=new Attempt{preferred="retry"};
+  if(fast.Due(0)||!fast.Due(500))throw new Exception("Learned retry");
+   string ini="FullscreenMode=0\r\nLastConfirmedFullscreenMode=2\r\nPreferredFullscreenMode=0";
+  if(UnrealMode(ini)!="FullscreenMode=1\r\nLastConfirmedFullscreenMode=1\r\nPreferredFullscreenMode=0")throw new Exception("UE");
   string keyName=@"Software\GameDisplayTest"+Guid.NewGuid();
   try{
    using(var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(keyName)){
@@ -25,6 +27,8 @@ $test=@"
   using(var app=new GameDisplay())using(var f=new Form()){
    f.Size=new Size(800,600);f.Show();f.Activate();Application.DoEvents();
    Console.WriteLine("focus="+(GetForegroundWindow()==f.Handle)+" main="+(Process.GetCurrentProcess().MainWindowHandle==f.Handle));var before=f.Bounds;
+   app.Remember("sample.exe","frame");app.methods.Clear();app.LoadMethods();
+   if(app.methods["sample.exe"]!="frame")throw new Exception("History");
    var mode=Mode(-1);width=V(mode,172);gaming=V(mode,176);hz=V(mode,184);
    WindowRect rect;GetWindowRect(f.Handle,out rect);
    app.FitWindow(f.Handle,Process.GetCurrentProcess().Id,GetWindowLong(f.Handle,-16),rect);Application.DoEvents();
