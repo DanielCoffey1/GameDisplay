@@ -59,6 +59,7 @@ Right-click the tray icon to pause or exit. Rules use absolute executable paths.
 The tray option **Automatic borderless** starts enabled. GameDisplay checks closed games at startup in the default Steam library and your included paths. It also checks detected games when they exit. Excluded paths are skipped. If a game creates settings on first launch, close and reopen it to use the new mode.
 
 - Call of Duty HQ uses the display mode and preference in recognized s.*.cod*.txt files.
+- Dead Space (2023) on Steam uses the existing GstRender.FullscreenMode entry in Documents\Dead Space (2023)\settings\steam\ProfileOptions_profile. GameDisplay skips resizing its temporary startup window.
 - Unity games with app.info and the standard Screenmanager fullscreen mode use FullScreenWindow.
 - Unreal Shipping executables with matching project names use Windowed Fullscreen in existing Windows or WindowsNoEditor GameUserSettings.ini files.
 

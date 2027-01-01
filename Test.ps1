@@ -8,6 +8,9 @@ $test=@"
   File.WriteAllText(file,cod);
   Patch(file,true);
   if(File.ReadAllText(file)!=cod.Replace("Fullscreen //","Fullscreen borderless window //")||File.ReadAllText(file+".GameDisplay.bak")!=cod)throw new Exception("COD");
+  string ds="GstRender.FullscreenMode 1\r\nGstRender.Resolution 23\r\n";
+  string wide=ds.Replace("Mode 1","Mode 2");
+  if(DeadSpaceMode(ds)!=wide||DeadSpaceMode(wide)!=wide||DeadSpaceMode(ds.Replace("Mode 1","Mode 0"))!=wide)throw new Exception("Dead Space");
   string ini="FullscreenMode=0\r\nLastConfirmedFullscreenMode=2\r\nPreferredFullscreenMode=0";
   if(Rewrite(ini,false)!="FullscreenMode=1\r\nLastConfirmedFullscreenMode=1\r\nPreferredFullscreenMode=0")throw new Exception("UE");
   string keyName=@"Software\GameDisplayTest"+Guid.NewGuid();

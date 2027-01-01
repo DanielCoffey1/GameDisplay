@@ -43,7 +43,7 @@ class GameDisplay : Form {
  IntPtr h=OpenProcess(4096,false,id);if(h==IntPtr.Zero)return "";
  try{int n=2048;var s=new StringBuilder(n);return QueryFullProcessImageName(h,0,s,ref n)?s.ToString().ToLowerInvariant():"";}finally{CloseHandle(h);}
  }
- static Regex known=new Regex(@"^(ffxiv(_dx11)?|cod|diablo iv|deadbydaylight(-win64-shipping)?|xenia.*|retroarch|snes9x.*|rpcs3|dolphin|pcsx2.*|cemu|ryujinx|yuzu|ppssppwindows64|duckstation.*|fable.*|fortniteclient-win64-shipping|minecraft.windows|valorant-win64-shipping|.*-win(64|32)-shipping)$");
+ static Regex known=new Regex(@"^(dead space|ffxiv(_dx11)?|cod|diablo iv|deadbydaylight(-win64-shipping)?|xenia.*|retroarch|snes9x.*|rpcs3|dolphin|pcsx2.*|cemu|ryujinx|yuzu|ppssppwindows64|duckstation.*|fable.*|fortniteclient-win64-shipping|minecraft.windows|valorant-win64-shipping|.*-win(64|32)-shipping)$");
  static bool Game(string p){
  string n=Path.GetFileNameWithoutExtension(p);
  if(Regex.IsMatch(n,"launcher|crash|reporter|anticheat|updat|helper|unins|setup|wallpaper|webview|bootstrap|overlay|redist|server|editor|prereq|^steam|^epicgames|^eadesktop|^ubisoftconnect|^galaxyclient"))return false;
@@ -87,12 +87,18 @@ class GameDisplay : Form {
   return Regex.Replace(text,@"(?im)^([ \t]*(?:LastConfirmed)?FullscreenMode[ \t]*=[ \t]*)[02](?=[ \t]*\r?$)","${1}1");
  }
  static void Patch(string file,bool cod){
+  Patch(file,text=>Rewrite(text,cod));
+ }
+ static string DeadSpaceMode(string text){
+  return Regex.Replace(text,@"(?m)^GstRender\.FullscreenMode [01](?=[ \t]*\r?$)","GstRender.FullscreenMode 2");
+ }
+ static void Patch(string file,Func<string,string> rewrite){
   if(!File.Exists(file)||new FileInfo(file).Length>2000000)return;
   // Latin-1 round trips every byte, including UTF-8 BOM and localized comments.
   var encoding=Encoding.GetEncoding(28591);
   byte[] bytes=File.ReadAllBytes(file);
   string original=encoding.GetString(bytes);
-  string updated=Rewrite(original,cod);
+  string updated=rewrite(original);
   if(original==updated)return;
   string temp=file+"."+Guid.NewGuid()+".tmp";
   try{
@@ -118,6 +124,9 @@ class GameDisplay : Form {
    var running=Process.GetProcessesByName(name);
    foreach(var p in running)p.Dispose();
    if(running.Length!=0)return;
+   if(name=="dead space"&&File.Exists(Path.Combine(Path.GetDirectoryName(path),"Engine.Render.Core2.PlatformPcDx12.dll"))){
+    Patch(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),@"Dead Space (2023)\settings\steam\ProfileOptions_profile"),DeadSpaceMode);
+   }
    if(name=="cod"){
     foreach(string folder in new[]{Path.Combine(local,@"Activision\Call of Duty\players"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),@"Call of Duty\players")})
      if(Directory.Exists(folder))foreach(string file in Directory.GetFiles(folder,"s.*.cod*.txt"))Patch(file,true);
@@ -144,6 +153,7 @@ class GameDisplay : Form {
    if(String.IsNullOrEmpty(steam))return;
    string root=Path.GetFullPath(Path.Combine(steam,@"steamapps\common"));
    foreach(string folder in Directory.GetDirectories(root)){
+    Configure(Path.Combine(folder,"Dead Space.exe").ToLowerInvariant());
     if(File.Exists(Path.Combine(folder,"UnityPlayer.dll"))||Path.GetFileName(folder).Equals("Call of Duty HQ",StringComparison.OrdinalIgnoreCase))
      foreach(string exe in Directory.GetFiles(folder,"*.exe"))Configure(exe.ToLowerInvariant());
     string bin=Path.Combine(folder,Path.GetFileName(folder),@"Binaries\Win64");
@@ -211,7 +221,7 @@ class GameDisplay : Form {
  RestoreFrames();
  if(target&&wide&&borderless&&active.ContainsKey(fg)){
   IntPtr window=GetForegroundWindow();int owner;GetWindowThreadProcessId(window,out owner);
-  if(owner==fg)Fit(window,fg);
+  if(owner==fg&&Path.GetFileName(active[fg])!="dead space.exe")Fit(window,fg);
  }
  if(!target&&wide&&!paused&&++empty<3)return;
  if(target!=wide){
