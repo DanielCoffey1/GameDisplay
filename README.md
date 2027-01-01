@@ -30,7 +30,13 @@ On 64-bit Windows 10 or 11 with .NET Framework 4.x, download and extract this re
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1
 ```
 
-The default desktop is 3840 x 2160 and gaming is 3840 x 1600. Both use the current integer refresh rate. Windows must already offer both modes on one active display. The installer checks them before applying changes. To choose different supported modes, for example:
+The default desktop is 3840 x 2160 and gaming is 3840 x 1600. Both use the current integer refresh rate. Both modes must pass a Windows test on one active display before the tray app installs.
+
+If 3840x1600 is missing on a single NVIDIA display running at 3840x2160, setup can offer to add a GPU-scaled resolution. Type YES and approve elevation, restart Windows, then run the one-line setup again. The first pass only registers the mode. For black bars choose aspect ratio scaling on the GPU. The driver may still reject the requested rate.
+
+This optional change uses the driver-specific NV_Modes registry list and affects all users of that adapter. Only a recognized list format is supported. Driver updates may reset it. Uninstalling the tray app leaves it in place. To undo it, open Registry Editor at the adapter key printed during setup (HKLM means HKEY_LOCAL_MACHINE). If the driver list has otherwise stayed unchanged, copy the contents of GameDisplay_NV_Modes_Backup into NV_Modes, verify the restored value, delete the backup value and restart. Avoid restoring an old list over newer driver changes.
+
+ To choose different supported modes, for example:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1 -Width 2560 -DesktopHeight 1440 -GameHeight 1080 -Hz 144
@@ -52,7 +58,7 @@ Right-click the tray icon to pause or exit. Rules use absolute executable paths.
 
 The utility checks once per second for common game and emulator process names, included paths, and foreground apps in common game folders or with engine files. It keeps the gaming mode through Alt+Tab and restores the desktop after the last tracked process exits and three empty checks. It can miss short-lived windows, protected games and unusual installs, or mistake other software for games. Try the shortcuts above. Local status.log records detected process names and display changes. Keep that log and personal rules out of your repository.
 
-Use borderless fullscreen for games that follow the desktop. Exclusive fullscreen can override resolution. Some games read the desktop only at launch and may require manual in-game settings. For black bars, use aspect-ratio scaling on the GPU or monitor. The app does not change scaling or create custom modes. A short blank screen during mode changes is normal.
+Use borderless fullscreen for games that follow the desktop. Exclusive fullscreen can override resolution. Some games read the desktop only at launch and may require manual in-game settings. For black bars, use aspect-ratio scaling on the GPU or monitor. The tray app leaves scaling settings unchanged. A short blank screen during mode changes is normal.
 
 ## Remove
 
