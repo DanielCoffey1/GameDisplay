@@ -1,4 +1,4 @@
-param([int]$Width=3840,[int]$DesktopHeight=2160,[int]$GameHeight=1600,[int]$Hz=0)
+param([int]$Width=3840,[int]$DesktopHeight=2160,[int]$GameHeight=1600,[int]$Hz=0,[switch]$Resume)
 $ErrorActionPreference="Stop"
 $dir=Join-Path $env:LOCALAPPDATA GameDisplay
 $exe=Join-Path $dir GameDisplay.exe
@@ -20,8 +20,19 @@ try {
  @($Width,$DesktopHeight,$GameHeight,$rates) | Set-Content "$temp\modes.txt" -Encoding ASCII
  $p=Start-Process $test probe -WindowStyle Hidden -Wait -PassThru
  if ($p.ExitCode -ne 0) {
+   if ($Resume) {
+     # Allow the driver to finish initializing at sign-in.
+     foreach ($delay in 3,5,8) {
+       Start-Sleep -Seconds $delay
+       $p=Start-Process $test probe -WindowStyle Hidden -Wait -PassThru
+       if ($p.ExitCode -eq 0) {break}
+     }
+   }
+ }
+ if ($p.ExitCode -ne 0) {
    $failure=Get-Content "$temp\status.log" -Tail 1
    $reason="Display test failed for $($Width)x$DesktopHeight and $($Width)x$GameHeight at $rates Hz. $failure"
+   if ($Resume) {throw "$reason Automatic setup stopped. Check NVIDIA GPU scaling and supported modes."}
    if ($Width -ne 3840 -or $DesktopHeight -ne 2160 -or $GameHeight -ne 1600 -or
        $failure -notmatch "Unavailable 3840x1600@$rates$") {throw "$reason Check that only one display is active and both modes are available."}
 
@@ -57,12 +68,56 @@ try {
    $driverPath=& $setup
    Write-Host "Add 3840x1600 to the NVIDIA scaled resolutions for this adapter (all users)?"
    Write-Host "Requires administrator approval. NV_Modes will be backed up as GameDisplay_NV_Modes_Backup in $driverPath"
-   if ((Read-Host 'Type YES to add the mode, then restart Windows yourself') -ne 'YES') {throw 'Setup cancelled. No display settings changed.'}
+   if ((Read-Host 'Type YES to add the mode, then restart Windows for automatic installation at sign-in') -ne 'YES') {throw 'Setup cancelled. No display settings changed.'}
    $command="try { & { $setup } -Apply } catch { Write-Error $_; exit 1 }"
    $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
-   $admin=Start-Process "$PSHOME\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -EncodedCommand $encoded" -Wait -PassThru
-   if ($admin.ExitCode) {throw 'NVIDIA setup failed. Check NV_Modes and its backup before retrying.'}
-   Write-Host 'Scaled resolution registered. Restart Windows and rerun the same command to test both modes and finish installation.'
+   # get.ps1 removes the downloaded archive on exit. Keep a private offline copy.
+   $stage=Join-Path $dir ("Setup-"+[guid]::NewGuid())
+   $runOnce='HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+   $launch='"'+$PSHOME+'\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "'+$stage+'\Resume.ps1" '+$rates
+   if ($launch.Length -gt 260) {throw 'Setup path is too long for Windows RunOnce.'}
+   New-Item -ItemType Directory -Path $stage -Force | Out-Null
+   $registered=$false
+   try {
+     foreach ($file in 'Install.ps1','GameDisplay.cs','Uninstall.ps1') {
+       Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
+     }
+     @'
+param([int]$Rate)
+$ErrorActionPreference='Stop'
+$log=Join-Path (Split-Path -Parent $PSScriptRoot) 'setup.log'
+try {
+  "Resuming installation at $(Get-Date)" | Set-Content -LiteralPath $log
+  $result=& "$PSScriptRoot\Install.ps1" -Resume -Hz $Rate
+  $result | Add-Content -LiteralPath $log
+  Write-Host $result
+} catch {
+  $message="GameDisplay installation failed: $_"
+  Write-Host $message
+  $message | Add-Content -LiteralPath $log
+  Read-Host "Details in $log. Press Enter to close"
+  exit 1
+} finally {
+  foreach ($file in 'Install.ps1','GameDisplay.cs','Uninstall.ps1','Resume.ps1') {
+    Remove-Item -LiteralPath (Join-Path $PSScriptRoot $file) -ErrorAction SilentlyContinue
+  }
+  [IO.Directory]::Delete($PSScriptRoot)
+}
+'@ | Set-Content -LiteralPath "$stage\Resume.ps1" -Encoding ASCII
+     if (!(Test-Path $runOnce)) {New-Item -Path $runOnce | Out-Null}
+     $admin=Start-Process "$PSHOME\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -EncodedCommand $encoded" -Wait -PassThru
+     if ($admin.ExitCode) {throw 'NVIDIA setup failed. Check NV_Modes and its backup before retrying.'}
+     New-ItemProperty -Path $runOnce -Name GameDisplaySetup -PropertyType String -Value $launch -Force | Out-Null
+     $registered=$true
+   } finally {
+     if (!$registered) {
+       foreach ($file in 'Install.ps1','GameDisplay.cs','Uninstall.ps1','Resume.ps1') {
+         Remove-Item -LiteralPath (Join-Path $stage $file) -ErrorAction SilentlyContinue
+       }
+       [IO.Directory]::Delete($stage)
+     }
+   }
+   Write-Host 'Scaled resolution registered. Restart Windows and sign back into this account. GameDisplay setup will finish automatically.'
    return
  }
  New-Item -ItemType Directory $dir -Force | Out-Null
