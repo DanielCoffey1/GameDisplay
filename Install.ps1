@@ -38,7 +38,7 @@ try {
 
    # Recheck the adapter and driver format inside the elevated process.
    $setup={
-     param([switch]$Apply)
+     param([switch]$Apply,[switch]$Existing)
      $ErrorActionPreference='Stop'
      Add-Type -AssemblyName System.Windows.Forms
      $active=@(Get-CimInstance Win32_VideoController | Where-Object CurrentHorizontalResolution)
@@ -55,7 +55,11 @@ try {
      if ($old -isnot [string[]] -or $old.Count -ne 1 -or $old[0] -notmatch '^\{\*\}S [^;=]* 2560x1600x32,64( 3840x1600x32,64)?=1;') {
        throw 'Unrecognized NVIDIA scaled mode list. Configure the resolution manually.'
      }
-     if ($old[0] -match '3840x1600') {throw 'Already listed by NVIDIA. Restart Windows, check GPU scaling and verify the refresh rate.'}
+     if ($old[0] -match '3840x1600') {
+       if (!$Apply) {return 'Listed'}
+       return $active[0].PNPDeviceID
+     }
+     if ($Existing) {throw 'Driver settings changed. Run setup again.'}
      $backup='GameDisplay_NV_Modes_Backup'
      if ($null -ne $key.GetValue($backup)) {throw 'Existing mode backup found. Review it before retrying.'}
      $new=$old[0].Replace(' 2560x1600x32,64=1;',' 2560x1600x32,64 3840x1600x32,64=1;')
@@ -63,13 +67,31 @@ try {
      New-ItemProperty -LiteralPath $path -Name $backup -PropertyType MultiString -Value $old | Out-Null
      Set-ItemProperty -LiteralPath $path -Name NV_Modes -Value ([string[]]@($new))
      if (($key.GetValue('NV_Modes') -join '|') -cne $new) {throw 'Mode write verification failed.'}
+     return $active[0].PNPDeviceID
    }
    Write-Host $reason
    $driverPath=& $setup
-   Write-Host "Add 3840x1600 to the NVIDIA scaled resolutions for this adapter (all users)?"
-   Write-Host "Requires administrator approval. NV_Modes will be backed up as GameDisplay_NV_Modes_Backup in $driverPath"
-   if ((Read-Host 'Type YES to add the mode, then restart Windows for automatic installation at sign-in') -ne 'YES') {throw 'Setup cancelled. No display settings changed.'}
-   $command="try { & { $setup } -Apply } catch { Write-Error $_; exit 1 }"
+   $options=''
+   if ($driverPath -eq 'Listed') {
+     Write-Host '3840x1600 is already registered. The NVIDIA mode list and backup will be preserved.'
+     $options='-Existing'
+   } else {
+     Write-Host "Setup will add 3840x1600 for all users and back up NV_Modes as GameDisplay_NV_Modes_Backup in $driverPath"
+   }
+   Write-Host 'Save your work and close GPU apps. Restarting the NVIDIA adapter may blank the screen or interrupt games and video.'
+   $choice=Read-Host 'Type YES to try setup with an adapter restart, or LATER to finish after a manual Windows restart. Anything else cancels'
+   if ($choice -notin 'YES','LATER') {throw 'Setup cancelled. No display settings changed.'}
+   $command="try { `$device = & { $setup } -Apply $options } catch { Write-Error `$_; exit 1 }"
+   if ($choice -eq 'YES') {
+     $command+=@'
+
+try {
+  & "$env:SystemRoot\System32\pnputil.exe" /restart-device $device
+  if ($LASTEXITCODE -ne 0) {exit 2}
+} catch {exit 2}
+exit 0
+'@
+   }
    $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
    # get.ps1 removes the downloaded archive on exit. Keep a private offline copy.
    $stage=Join-Path $dir ("Setup-"+[guid]::NewGuid())
@@ -106,9 +128,20 @@ try {
 '@ | Set-Content -LiteralPath "$stage\Resume.ps1" -Encoding ASCII
      if (!(Test-Path $runOnce)) {New-Item -Path $runOnce | Out-Null}
      $admin=Start-Process "$PSHOME\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -EncodedCommand $encoded" -Wait -PassThru
-     if ($admin.ExitCode) {throw 'NVIDIA setup failed. Check NV_Modes and its backup before retrying.'}
+     if ($admin.ExitCode -notin 0,2) {throw 'NVIDIA setup failed. Check NV_Modes and its backup before retrying.'}
+     if ($choice -eq 'YES') {
+       Write-Host 'Checking whether Windows now accepts both modes...'
+       foreach ($delay in 3,5,8,10) {
+         Start-Sleep -Seconds $delay
+         $p=Start-Process $test probe -WindowStyle Hidden -Wait -PassThru
+         if ($p.ExitCode -eq 0) {break}
+       }
+       if ($p.ExitCode -ne 0) {Write-Warning "Display test still failed (adapter command exit $($admin.ExitCode))."}
+     }
+     if ($p.ExitCode -ne 0) {
      New-ItemProperty -Path $runOnce -Name GameDisplaySetup -PropertyType String -Value $launch -Force | Out-Null
      $registered=$true
+     }
    } finally {
      if (!$registered) {
        foreach ($file in 'Install.ps1','GameDisplay.cs','Uninstall.ps1','Resume.ps1') {
@@ -117,8 +150,10 @@ try {
        [IO.Directory]::Delete($stage)
      }
    }
-   Write-Host 'Scaled resolution registered. Restart Windows and sign back into this account. GameDisplay setup will finish automatically.'
-   return
+   if ($registered) {
+     Write-Host 'Scaled resolution registered. Restart Windows and sign back into this account. GameDisplay setup will finish automatically.'
+     return
+   }
  }
  New-Item -ItemType Directory $dir -Force | Out-Null
  Copy-Item $test,$("$temp\modes.txt"),"$PSScriptRoot\Uninstall.ps1" -Destination $dir -Force
@@ -129,6 +164,7 @@ try {
  $link.TargetPath=$exe
  $link.WorkingDirectory=$dir
  $link.Save()
+ Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' -Name GameDisplaySetup -ErrorAction SilentlyContinue
  Write-Output "GameDisplay started at $rates Hz. Startup shortcut installed."
 } finally {
  foreach($item in 'GameDisplay.exe','modes.txt','status.log'){Remove-Item -LiteralPath (Join-Path $temp $item) -ErrorAction SilentlyContinue}
