@@ -4,7 +4,7 @@ Windows tray utility that switches a single display to ultrawide while a detecte
 
 ## One-command setup from GitHub
 
-Run in PowerShell as your normal user. Review [get.ps1](get.ps1) first. This runs the script from main, which downloads a pinned GameDisplay build. Exit an existing copy from the tray before reinstalling.
+Run in PowerShell as your normal user. Review [get.ps1](get.ps1) first. Setup queries GitHub for the current main commit on each run, prints its ID and downloads that exact archive. If the lookup fails, setup stops. Exit an existing copy from the tray before reinstalling.
 
 ```powershell
 irm https://raw.githubusercontent.com/DanielCoffey1/GameDisplay/main/get.ps1 | iex
@@ -20,7 +20,7 @@ Right-click the tray icon to use **Check for updates** or toggle **Automatic upd
 
 Updates trust GameDisplay.cs on the main branch of DanielCoffey1/GameDisplay. Anyone who can change that file on main can run code under your Windows account. Builds are downloaded as source over HTTPS and compiled locally without independent signature verification. Protect write access to main. Disable automatic updates if you prefer manual review.
 
-The app compares its embedded source with GitHub, tests both display modes with the new build, and restarts when ready. It attempts to restore the previous executable if the new one fails to start or exits within five seconds. Display settings and game rules stay in place. Changes to documentation and setup scripts alone do not trigger updates. The one-line installer starts from a pinned build that then checks main automatically.
+The app compares its embedded source with GitHub, tests both display modes with the new build, and restarts when ready. It attempts to restore the previous executable if the new one fails to start or exits within five seconds. Display settings and game rules stay in place. Changes to documentation and setup scripts alone do not trigger updates.
 
 ## Local install
 
@@ -32,7 +32,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1
 
 The default desktop is 3840 x 2160 and gaming is 3840 x 1600. Both use the current integer refresh rate. Both modes must pass a Windows test on one active display before the tray app installs.
 
-If 3840x1600 is missing on a single NVIDIA display running at 3840x2160, setup can offer to add a GPU-scaled resolution. Type YES and approve elevation, restart Windows and sign back into the same account. Setup stages a local copy and uses the current user’s Windows RunOnce entry (GameDisplaySetup) to finish automatically at next sign-in. It rechecks both modes at the original refresh rate and removes the staged files. If the driver still rejects the mode, setup stops without scheduling another restart. Check `%LOCALAPPDATA%\GameDisplay\setup.log` for details. For black bars choose aspect ratio scaling on the GPU. The driver may still reject the requested rate.
+If 3840x1600 is missing on a single NVIDIA display running at 3840x2160, setup can offer to add a GPU-scaled resolution. Save your work and close GPU apps. Type YES and approve elevation to restart only the active NVIDIA adapter. The screen may go black briefly. If the resolution is already registered, setup keeps the existing mode list and backup. Installation continues immediately if Windows accepts both modes. Type LATER to skip the adapter restart. If you choose LATER or the test still fails, restart Windows manually and sign back into the same account. In that case setup stages a local copy and uses the current user’s Windows RunOnce entry (GameDisplaySetup) to finish automatically at next sign-in. It rechecks both modes at the original refresh rate and removes the staged files. If the driver still rejects the mode, setup stops without scheduling another restart. Check `%LOCALAPPDATA%\GameDisplay\setup.log` for details. For black bars choose aspect ratio scaling on the GPU. The driver may still reject the requested rate.
 
 This optional change uses the driver-specific NV_Modes registry list and affects all users of that adapter. Only a recognized list format is supported. Driver updates may reset it. Uninstalling the tray app leaves it in place. To undo it, open Registry Editor at the adapter key printed during setup (HKLM means HKEY_LOCAL_MACHINE). If the driver list has otherwise stayed unchanged, copy the contents of GameDisplay_NV_Modes_Backup into NV_Modes, verify the restored value, delete the backup value and restart. Avoid restoring an old list over newer driver changes.
 
