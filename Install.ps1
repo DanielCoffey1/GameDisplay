@@ -164,6 +164,7 @@ try {
  $link.TargetPath=$exe
  $link.WorkingDirectory=$dir
  $link.Save()
+ & "$dir\Uninstall.ps1" -Register
  Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' -Name GameDisplaySetup -ErrorAction SilentlyContinue
  Write-Output "GameDisplay started at $rates Hz. Startup shortcut installed."
 } finally {
