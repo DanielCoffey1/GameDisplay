@@ -62,6 +62,8 @@ Use borderless fullscreen for games that follow the desktop. Exclusive fullscree
 
 ## Remove
 
+Open **Settings > Apps > Installed apps**, find **GameDisplay**, and choose **Uninstall**. This removes the app for your Windows account and leaves NVIDIA scaled resolutions intact. You can also use PowerShell.
+
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\GameDisplay\Uninstall.ps1"
 ```
