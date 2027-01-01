@@ -80,10 +80,122 @@ class GameDisplay : Form {
  Timer timer=new Timer();
  bool wide=false,paused=false;
  int empty=0;
+ bool borderless=!File.Exists(dir+"borderless.off");
+ static readonly string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+ static string Rewrite(string text,bool cod){
+  if(cod)return Regex.Replace(text,@"(?m)^((?:Preferred)?DisplayMode@[\d;]+[ \t]*=[ \t]*)(?:Fullscreen|Windowed|Fullscreen borderless extended window)(?=[ \t]*//[^\r\n]*Fullscreen borderless window)","$1Fullscreen borderless window");
+  return Regex.Replace(text,@"(?im)^([ \t]*(?:LastConfirmed)?FullscreenMode[ \t]*=[ \t]*)[02](?=[ \t]*\r?$)","${1}1");
+ }
+ static void Patch(string file,bool cod){
+  if(!File.Exists(file)||new FileInfo(file).Length>2000000)return;
+  // Latin-1 round trips every byte, including UTF-8 BOM and localized comments.
+  var encoding=Encoding.GetEncoding(28591);
+  byte[] bytes=File.ReadAllBytes(file);
+  string original=encoding.GetString(bytes);
+  string updated=Rewrite(original,cod);
+  if(original==updated)return;
+  string temp=file+"."+Guid.NewGuid()+".tmp";
+  try{
+   File.WriteAllBytes(temp,encoding.GetBytes(updated));
+   if(!System.Linq.Enumerable.SequenceEqual(bytes,File.ReadAllBytes(file)))return;
+   File.Replace(temp,file,File.Exists(file+".GameDisplay.bak")?null:file+".GameDisplay.bak");
+   Log("Borderless saved in "+Path.GetFileName(file));
+  }finally{if(File.Exists(temp))File.Delete(temp);}
+ }
+ static void UnityMode(Microsoft.Win32.RegistryKey key){
+  const string value="Screenmanager Fullscreen mode_h3630240806";
+  if(key==null||!(key.GetValue(value) is int))return;
+  int mode=(int)key.GetValue(value);
+  if(mode!=0&&mode!=2&&mode!=3)return;
+  if(key.GetValue("GameDisplayOriginalMode")==null)key.SetValue("GameDisplayOriginalMode",mode);
+  key.SetValue(value,1);
+  Log("Unity borderless saved");
+ }
+ void Configure(string path){
+  try{
+   if(!borderless||paused||no.Contains(path)||!File.Exists(path))return;
+   string name=Path.GetFileNameWithoutExtension(path);
+   var running=Process.GetProcessesByName(name);
+   foreach(var p in running)p.Dispose();
+   if(running.Length!=0)return;
+   if(name=="cod"){
+    foreach(string folder in new[]{Path.Combine(local,@"Activision\Call of Duty\players"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),@"Call of Duty\players")})
+     if(Directory.Exists(folder))foreach(string file in Directory.GetFiles(folder,"s.*.cod*.txt"))Patch(file,true);
+   }
+   string folderPath=Path.GetDirectoryName(path);
+   string info=Path.Combine(folderPath,name+"_Data","app.info");
+   if(File.Exists(Path.Combine(folderPath,"UnityPlayer.dll"))&&File.Exists(info)){
+    string[] parts=File.ReadAllLines(info);
+    if(parts.Length>=2&&Regex.IsMatch(parts[0],@"^[\w .'-]+$")&&Regex.IsMatch(parts[1],@"^[\w .'-]+$"))
+     using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\"+parts[0]+@"\"+parts[1],true))UnityMode(key);
+   }
+   var match=Regex.Match(name,@"^([\w-]+)-win(?:64|32)-shipping$");
+   if(match.Success&&(folderPath.EndsWith(@"\binaries\win64")||folderPath.EndsWith(@"\binaries\win32"))){
+    foreach(string platform in new[]{"Windows","WindowsNoEditor"})
+     Patch(Path.Combine(local,match.Groups[1].Value,@"Saved\Config",platform,"GameUserSettings.ini"),false);
+   }
+  }catch(Exception e){Log("Borderless settings: "+e.Message);}
+ }
+ void PrepareGames(){
+  if(!borderless||paused)return;
+  try{
+   foreach(string path in yes)Configure(path);
+   string steam=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string;
+   if(String.IsNullOrEmpty(steam))return;
+   string root=Path.GetFullPath(Path.Combine(steam,@"steamapps\common"));
+   foreach(string folder in Directory.GetDirectories(root)){
+    if(File.Exists(Path.Combine(folder,"UnityPlayer.dll"))||Path.GetFileName(folder).Equals("Call of Duty HQ",StringComparison.OrdinalIgnoreCase))
+     foreach(string exe in Directory.GetFiles(folder,"*.exe"))Configure(exe.ToLowerInvariant());
+    string bin=Path.Combine(folder,Path.GetFileName(folder),@"Binaries\Win64");
+    if(Directory.Exists(bin))foreach(string exe in Directory.GetFiles(bin,"*-Shipping.exe"))Configure(exe.ToLowerInvariant());
+   }
+  }catch(Exception e){Log("Borderless scan: "+e.Message);}
+ }
+ [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int index);
+ [DllImport("user32.dll",SetLastError=true)] static extern int SetWindowLong(IntPtr h,int index,int value);
+ [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,int flags);
+ [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+ [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+ [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out WindowRect b);
+ [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+ struct WindowRect {public int left,top,right,bottom;}
+ class Frame {public int pid,style;public WindowRect rect;}
+ Dictionary<IntPtr,Frame> frames=new Dictionary<IntPtr,Frame>();
+ const int decorations=0x00cf0000,positionFlags=0x4034;
+ void RestoreFrames(){
+  foreach(var h in new List<IntPtr>(frames.Keys)){
+   Frame f=frames[h];int pid;
+   GetWindowThreadProcessId(h,out pid);
+   if(pid==f.pid&&borderless&&!paused&&wide&&active.ContainsKey(pid))continue;
+   frames.Remove(h);
+   if(pid!=f.pid)continue;
+   var b=f.rect;
+   SetWindowLong(h,-16,(GetWindowLong(h,-16)&~decorations)|(f.style&decorations));
+   SetWindowPos(h,IntPtr.Zero,b.left,b.top,b.right-b.left,b.bottom-b.top,positionFlags);
+  }
+ }
+ void Fit(IntPtr h,int pid){
+  if(frames.ContainsKey(h)||IsIconic(h)||IsZoomed(h))return;
+  int style=GetWindowLong(h,-16);
+  WindowRect b;
+  if((style&0xc40000)!=0xc40000||(GetWindowLong(h,-20)&0x80)!=0||
+     !GetWindowRect(h,out b)||b.right-b.left<640||b.bottom-b.top<360)return;
+  using(var p=Process.GetProcessById(pid))if(p.MainWindowHandle!=h)return;
+  if(GetForegroundWindow()!=h)return;
+  FitWindow(h,pid,style,b);
+ }
+ void FitWindow(IntPtr h,int pid,int style,WindowRect b){
+  if(Info(-1)!=width+"x"+gaming+"@"+hz)return;
+  if(SetWindowLong(h,-16,style&~decorations)==0)return;
+  if(!SetWindowPos(h,IntPtr.Zero,0,0,width,gaming,positionFlags)){SetWindowLong(h,-16,style);return;}
+  frames[h]=new Frame{pid=pid,style=style,rect=b};
+  Log("Applied borderless window");
+ }
+
  void Tick(){
  try{
  int fg;GetWindowThreadProcessId(GetForegroundWindow(),out fg);
- foreach(int id in new List<int>(active.Keys))if(PathOf(id)!=active[id]||no.Contains(active[id]))active.Remove(id);
+ foreach(int id in new List<int>(active.Keys))if(PathOf(id)!=active[id]||no.Contains(active[id])){string path=active[id];active.Remove(id);Configure(path);}
  if(!paused)foreach(var proc in Process.GetProcesses())using(proc){
  try{
  int id=proc.Id;if(active.ContainsKey(id))continue;
@@ -96,6 +208,11 @@ class GameDisplay : Form {
  }
  bool target=!paused&&active.Count>0;
  if(target)empty=0;
+ RestoreFrames();
+ if(target&&wide&&borderless&&active.ContainsKey(fg)){
+  IntPtr window=GetForegroundWindow();int owner;GetWindowThreadProcessId(window,out owner);
+  if(owner==fg)Fit(window,fg);
+ }
  if(!target&&wide&&!paused&&++empty<3)return;
  if(target!=wide){
  if(Set(target?gaming:desktop,0))wide=target;
@@ -206,6 +323,17 @@ class GameDisplay : Form {
  if(File.Exists(dir+"exclude.txt"))no.UnionWith(File.ReadAllLines(dir+"exclude.txt"));
  tray.Icon=normalIcon;tray.ContextMenu=new ContextMenu();
  tray.ContextMenu.MenuItems.Add("Pause at desktop resolution / Resume (Ctrl+Alt+F10)",delegate{Toggle();});
+ var modeMenu=new MenuItem("Automatic borderless");
+ modeMenu.Checked=borderless;
+ modeMenu.Click+=delegate{
+  try{
+   if(borderless)File.WriteAllText(dir+"borderless.off","");else File.Delete(dir+"borderless.off");
+   modeMenu.Checked=borderless=!borderless;
+   RestoreFrames();PrepareGames();
+  }catch(Exception e){Log(e.Message);}
+ };
+ tray.ContextMenu.MenuItems.Add(modeMenu);
+ PrepareGames();
  var autoMenu=new MenuItem("Automatic updates");
  autoMenu.Checked=!File.Exists(dir+"updates.off");
  autoMenu.Click+=delegate{
@@ -224,7 +352,7 @@ class GameDisplay : Form {
  tray.Visible=true;
  for(int i=1;i<=3;i++)Log("F"+(9+i)+" registered="+RegisterHotKey(Handle,i,16387,120+i));
  timer.Interval=1000;timer.Tick+=delegate{if(File.Exists(dir+"stop.request"))Application.Exit();else {Tick();ServiceUpdates();}};timer.Start();
- Application.ApplicationExit+=delegate{timer.Stop();if(wide)Set(desktop,0);tray.Visible=false;};
+ Application.ApplicationExit+=delegate{timer.Stop();paused=true;RestoreFrames();if(wide)Set(desktop,0);tray.Visible=false;};
  Tick();Log("Running "+Info(-1));
  }
  [STAThread] static void Main(string[] args){
@@ -238,9 +366,7 @@ class GameDisplay : Form {
  bool first;using(var mutex=new System.Threading.Mutex(true,"Local\\GameDisplayAutoSwitch",out first)){
  if(!first)return; if(!Set(gaming,2)||!Set(desktop,2))return;
  if(args.Length>0&&args[0]=="install"&&!Set(desktop,1))return;
+ SetProcessDPIAware();
  var app=new GameDisplay();if(args.Length>0&&args[0]=="recovered")app.nextCheck=DateTime.UtcNow.AddHours(4);Application.Run();GC.KeepAlive(app);
  }}
 }
-
-
-

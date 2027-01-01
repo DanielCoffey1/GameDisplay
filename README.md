@@ -54,6 +54,18 @@ The installer compiles GameDisplay.cs locally, starts the app in %LOCALAPPDATA%\
 
 Right-click the tray icon to pause or exit. Rules use absolute executable paths. The latest shortcut replaces the previous rule for that path. Avoid including a shared host like javaw.exe unless you want every app using that executable to trigger switching.
 
+## Automatic borderless
+
+The tray option **Automatic borderless** starts enabled. GameDisplay checks closed games at startup in the default Steam library and your included paths. It also checks detected games when they exit. Excluded paths are skipped. If a game creates settings on first launch, close and reopen it to use the new mode.
+
+- Call of Duty HQ uses the display mode and preference in recognized s.*.cod*.txt files.
+- Unity games with app.info and the standard Screenmanager fullscreen mode use FullScreenWindow.
+- Unreal Shipping executables with matching project names use Windowed Fullscreen in existing Windows or WindowsNoEditor GameUserSettings.ini files.
+
+These edits persist. Turning the option off stops future changes. To undo them, disable the option and select the desired mode in the game. The first changed text file is backed up alongside it with a .GameDisplay.bak suffix. Unity's original number is saved as GameDisplayOriginalMode in the same per-game registry key.
+
+For focused games with a resizable title bar, GameDisplay also removes the frame and fits the main window to the gaming resolution. Pause, disable the option or exit to restore the frame. This cannot take a game out of true exclusive fullscreen. Games with custom settings, cloud overrides or protected windows may still require choosing borderless or windowed mode manually.
+
 ## Detection and limitations
 
 The utility checks once per second for common game and emulator process names, included paths, and foreground apps in common game folders or with engine files. It keeps the gaming mode through Alt+Tab and restores the desktop after the last tracked process exits and three empty checks. It can miss short-lived windows, protected games and unusual installs, or mistake other software for games. Try the shortcuts above. Local status.log records detected process names and display changes. Keep that log and personal rules out of your repository.
